@@ -964,3 +964,254 @@ That is incorrect.
 Because College is Singleton by default, Spring creates it once and injects a Prototype Student during its creation. That same Student instance remains inside College.
 
 If you need a fresh Prototype instance each time, you need an approach such as `ObjectProvider<Student>`.
+
+---
+
+### Singleton scope in an e-commerce application:
+
+**Singleton = One shared bean instance per Spring IoC container.**
+
+Spring creates the object once and reuses it wherever required.
+
+**Use case 1: ProductService**
+Imagine 10,000 users are browsing products at the same time.
+
+All users need product-related operations:
+- Get product details.
+- Search products.
+- Get product prices.
+- Check product availability.
+
+You don't need to create a new ProductService object for every user.
+
+You can use one shared instance.
+```
+@Service
+@Scope("singleton")
+public class ProductService {
+
+    public Product getProduct(Long id) {
+        // Fetch product details
+        return null;
+    }
+
+    public List<Product> getAllProducts() {
+        // Fetch all products
+        return null;
+    }
+}
+```
+
+**Important real-world concept: Singleton does not mean thread-safe:**
+
+This is something you must understand before working on a real Spring Boot project.
+
+Suppose you create this Singleton service:
+
+```
+@Service
+public class OrderService {
+
+    private String customerName;
+
+    public void placeOrder(String name) {
+        this.customerName = name;
+
+        System.out.println(customerName);
+    }
+}
+```
+
+Imagine two users place orders simultaneously.
+- User A sets `customerName = "Rahul"`.
+- User B sets `customerName = "Amit"`.
+User A might unexpectedly see Amit's name because both requests are accessing the same object.
+
+This is a **race condition.**
+
+**Correct approach:**
+
+Keep request-specific data in local variables instead of mutable shared instance variables.
+
+```
+@Service
+public class OrderService {
+
+    public void placeOrder(String customerName) {
+
+        System.out.println(customerName);
+
+    }
+}
+```
+
+Now each method invocation has its own local variable.
+
+**Approaches to handle race condition**
+1. **Approach 1**: Avoid instance variables for request-specific data (Best approach)
+    **Solution**: Use local variables.
+2. **Approach 2:** Use synchronized
+   **Disadvantage:** It can reduce performance when many threads compete for the same lock.
+3. **Approach 3:** Use AtomicInteger
+4. **Approach 4:** Use Database Transactions and locking
+
+
+### Very Imp real-world scenario you have to understand.
+
+**real-world scenario**
+
+Suppose you develop an e-commerce application and deploy it on one server.
+- Amit opens your application on his laptop.
+- Rahul opens your application on his laptop.
+- Both access the same deployed application.
+
+Both users are accessing the same Spring ApplicationContext.
+Their laptops do not create separate Spring ApplicationContexts.
+
+**What happens with your code?**
+
+```
+@Component
+public class ReportGenerator {
+
+    private String username;
+
+    public void generateReport(String username) {
+
+        this.username = username;
+
+        System.out.println("Generating report for " + this.username);
+    }
+}
+```
+
+Spring creates one `ReportGenerator` object because its default scope is Singleton.
+
+Now imagine:
+
+**Amit sends a request:**
+```
+generateReport("Amit");
+```
+
+The shared object's username becomes Amit.
+
+**Rahul sends a request:**
+```
+generateReport("Rahul");
+```
+
+The same object's username becomes Rahul.
+
+If both requests execute simultaneously, one can overwrite the other's value.
+
+This is a race condition.
+
+**When do different ApplicationContexts exist?**
+
+There are situations where separate ApplicationContexts are created.
+
+**Example 1: Two separate application deployments**
+
+|Server 1 | Server 2|
+|---|---|
+|Application A * Context A    | Application B * Context B|
+|Each deployment has its own JVM/application context in this example.|
+
+Each application creates and manages its own Singleton beans.
+
+**Example 2: Multiple application instances**
+
+Suppose you deploy three instances of your Spring Boot application behind a load balancer.
+
+Each instance has its own JVM and ApplicationContext.
+
+Each will have its own Singleton `ReportGenerator`.
+
+So, Singleton means one instance per Spring IoC container, not one instance across all servers.
+
+**How should you write your ReportGenerator?**
+
+For your particular example, the best solution is to **avoid** storing request-specific information in **instance variables**.
+```
+@Component
+public class ReportGenerator {
+
+    public void generateReport(String username) {
+
+        System.out.println("Generating report for " + username);
+    }
+}
+```
+
+Now Amit and Rahul can safely use the same Singleton bean because each method invocation has its own local parameter.
+
+
+### Prototype scope in an e-commerce application
+
+**Prototype = Spring creates a new bean instance every time the bean is requested from the container.**
+
+Unlike Singleton, every container lookup gets a different object.
+
+**Use case 1: InvoiceGenerator**
+Imagine 100 customers place orders.
+
+Each customer needs a separate invoice containing:
+- Customer name.
+- Order ID.
+- Product details.
+- Quantity.
+- Total amount.
+- Tax details.
+  
+You don't want invoice-generation state from one order to mix with another.
+
+You can use Prototype scope.
+```
+@Component
+@Scope("prototype")
+public class InvoiceGenerator {
+
+    private String orderId;
+    private String customerName;
+
+    public void generateInvoice(String orderId,
+                                String customerName) {
+
+        this.orderId = orderId;
+        this.customerName = customerName;
+
+        System.out.println("Generating invoice for " + customerName);
+    }
+}
+```
+
+Now inject it using ObjectProvider:
+
+```
+@Service
+public class OrderService {
+
+    @Autowired
+    private ObjectProvider<InvoiceGenerator> invoiceProvider;
+
+    public void createOrder() {
+
+        InvoiceGenerator invoice1 = invoiceProvider.getObject();
+
+        invoice1.generateInvoice("ORD101", "Rahul");
+
+        InvoiceGenerator invoice2 = invoiceProvider.getObject();
+
+        invoice2.generateInvoice("ORD102", "Amit");
+    }
+}
+```
+
+Here:
+- Order ORD101 gets a new InvoiceGenerator.
+- Order ORD102 gets another InvoiceGenerator.
+- Both objects maintain independent state.
+
+---
+
