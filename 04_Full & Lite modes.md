@@ -313,16 +313,19 @@ flowchart TD
     A("<b>Controller</b><br/><code>employeeService.saveEmployee()</code>")
     B("<b>CGLIB Proxy</b><br/>Intercepts method invocation")
     C("<b>TransactionInterceptor</b><br/>1. Read @Transactional metadata.<br/>2. Begin or join transaction.<br/>3. Proceed to target method.<br/>4. Commit or rollback.")
+    D("<b>Original EmployeeService</b><br/><code>saveEmployee()</code>")
+    E("<b>Database</b><br/>Execute INSERT / UPDATE<br/>Commit / Rollback")
+    
 
     %% Connect nodes vertically
-    A --> B --> C
+   A --> B --> C --> D --> E
 
     %% Styling to match the card colors and wide proportions
     classDef blueCard fill:#e8f1fa,stroke:#b6d4fe,stroke-width:1px,color:#1f2328,rx:8,ry:8;
     classDef grayCard fill:#f6f8fa,stroke:#d0d7de,stroke-width:1px,color:#1f2328,rx:8,ry:8;
 
     class A blueCard;
-    class B,C grayCard;
+    class B,C,D,E grayCard;
 ```
 
 
