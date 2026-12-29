@@ -237,7 +237,10 @@ It doesn't go through the proxy again.
 
 ### Explain in detail how call goes through the transactional proxy after transactional method into another Spring-managed service
 
-Consider:
+Consider these 3 classes:
+
+**EmployeeController.java**
+
 ```
 @RestController
 public class EmployeeController {
@@ -254,25 +257,148 @@ public class EmployeeController {
 }
 ```
 
-Your controller receives the proxy, not the original target object directly.
+**EmployeeService.java**
 
-**What happens when the controller calls processEmployee()?**
-
-Let's follow the execution.
-
-**Step 1: Controller calls the proxy**
 ```
-employeeService.processEmployee();
+@Service
+public class EmployeeService {
+
+    private final EmployeeTransactionService transactionService;
+
+    public EmployeeService(
+            EmployeeTransactionService transactionService) {
+        this.transactionService = transactionService;
+    }
+
+    public void processEmployee() {
+
+        System.out.println("Processing employee");
+
+        transactionService.saveEmployee();
+    }
+}
 ```
 
-The controller's `employeeService` reference points to the CGLIB proxy.
+**EmployeeTransactionService.java**
 
-**Step 2: Proxy intercepts the call**
-
-The proxy delegates `processEmployee()` to the original target object.
-
-Conceptually:
 ```
-target.processEmployee();
+@Service
+public class EmployeeTransactionService {
+
+    @Transactional
+    public void saveEmployee() {
+
+        System.out.println("Saving employee");
+
+        // Database operations
+    }
+}
 ```
+
+Notice that we have two different classes.
+
+- EmployeeService calls EmployeeTransactionService.
+- saveEmployee() is annotated with @Transactional.
+
+When Spring starts, it creates these objects:
+
+- EmployeeService (Original bean)
+- EmployeeTransactionService CGLIB Proxy (Injected into EmployeeService)
+- EmployeeTransactionService Target (Contains the actual saveEmployee() implementation)
+
+The important thing is:
+```
+this.transactionService = proxy;
+```
+
+Spring injects the proxy into `EmployeeService`, not the raw target object.
+
+**Spring @Transactional – Proxy Execution Flow**
+
+**Execution Flow:**
+
+```
+Controller
+    |
+    | employeeService.processEmployee() 
+    v
+EmployeeService
+    |
+    | processEmployee()
+    |
+    | transactionService.saveEmployee() 
+    | (Different object reference)
+    v
+EmployeeTransactionService Proxy
+    |
+    | saveEmployee()
+    v
+TransactionInterceptor
+    |
+    | Begin / Join Transaction
+    v
+EmployeeTransactionService Target
+    |
+    | Executes actual saveEmployee()
+    v
+TransactionInterceptor
+    |
+    | Commit / Rollback
+    v
+Controller receives result
+```
+
+**Explanation**
+
+1. **Controller:** Calls `employeeService.processEmployee()`.
+2. **EmployeeService:** Executes `processEmployee()` and calls `transactionService.saveEmployee()`. TransactionService is proxy. saveEmployee method annotated with transaction called on proxy obj.
+3. **EmployeeTransactionService Proxy:** Receives the call because Spring injected the proxy reference.
+4. **TransactionInterceptor:** Intercepts the call and begins or joins a transaction.
+5. **EmployeeTransactionService Target:** Executes the actual `saveEmployee()` implementation.
+6. **TransactionInterceptor:** Commits or rolls back the transaction based on the execution result.
+
+The call goes through the transactional proxy because `transactionService` references the Spring-managed proxy, not the raw target object.
+
+**Proxy → TransactionInterceptor → Target**
+
+---
+
+### The actual difference:
+
+**Self-invocation**
+
+**Proxy → Target → Target**
+
+**Indetail**:
+
+proxy.processEmployee()
+
+proxy delegates to target 
+
+actual.processEmployee()
+
+actual.saveEmployee()    // saveEmployee() is called directly on the actual object not proxy.
+
+
+**Different Spring-managed service**
+
+**Proxy → Interceptor → Target**
+
+**indetail:**
+
+actual.processEmployee() 
+ 
+proxy.saveEmployee()     
+
+proxy delegates to target 
+
+actual.saveEmployee()      // saveEmployee() enters its proxy before reaching the actual object above.
+
+**Imp observation:**
+
+The proxy delegates execution to the target in BOTH cases
+
+The difference is **whether the method call enters the proxy before reaching the target / actual**
+
+
 
