@@ -197,3 +197,133 @@ When `car()` calls `engine()`:
 4. Otherwise, Spring creates and registers it.
    
 That's why you don't accidentally create multiple singleton instances through direct `@Bean` method calls.
+
+### How does Spring use CGLIB in @`Transactional`  ?
+
+Spring uses CGLIB in `@Transactional` to **intercept a method call, start a database transaction before executing the method, and commit or roll back the transaction after the method finishes.**
+
+Let's understand exactly how this works internally.
+
+**1. Without** `@Transactional`
+
+Consider this service:
+```
+@Service
+public class EmployeeService {
+
+    public void saveEmployee() {
+        // Save employee
+        // Update department
+        // Update salary
+    }
+}
+```
+
+When you call:
+```
+employeeService.saveEmployee();
+```
+
+Java directly executes the method.
+
+There is no automatic transaction management.
+
+If saving the employee succeeds but updating the department fails, you could end up with partially completed database operations.
+
+**2. With `@Transactional`**
+   
+Now add `@Transactional`:
+
+```
+@Service
+public class EmployeeService {
+
+    @Transactional
+    public void saveEmployee() {
+
+        employeeRepository.save(employee);
+
+        departmentRepository.update(department);
+
+        salaryRepository.update(salary);
+    }
+}
+```
+
+Spring needs to perform additional operations:
+1. Start a transaction.
+2. Execute `saveEmployee()`.
+3. Commit if execution succeeds.
+4. Roll back if an applicable exception occurs.
+But here's the important question:
+
+How does Spring execute this additional logic without modifying your original method?
+
+It uses a proxy.
+
+### How CGLIB proxy works internally
+
+Suppose your original class is:
+
+```
+@Service
+public class EmployeeService {
+
+    @Transactional
+    public void saveEmployee() {
+        System.out.println("Saving employee");
+    }
+}
+```
+Spring creates a CGLIB-generated subclass conceptually similar to this:
+
+```
+public class EmployeeService$$SpringCGLIB
+        extends EmployeeService {
+
+    @Override
+    public void saveEmployee() {
+
+        // 1. Start transaction
+        transactionManager.getTransaction();
+
+        try {
+
+            // 2. Execute original method
+            super.saveEmployee();
+
+            // 3. Commit transaction
+            transactionManager.commit();
+
+        } catch (Exception e) {
+
+            // 4. Rollback transaction
+            transactionManager.rollback();
+
+            throw e;
+        }
+    }
+    
+}
+```
+
+```mermaid
+flowchart TD
+    %% Define nodes with rounded corners and HTML formatting
+    A("<b>Controller</b><br/><code>employeeService.saveEmployee()</code>")
+    B("<b>CGLIB Proxy</b><br/>Intercepts method invocation")
+    C("<b>TransactionInterceptor</b><br/>1. Read @Transactional metadata.<br/>2. Begin or join transaction.<br/>3. Proceed to target method.<br/>4. Commit or rollback.")
+
+    %% Connect nodes vertically
+    A --> B --> C
+
+    %% Styling to match the card colors and wide proportions
+    classDef blueCard fill:#e8f1fa,stroke:#b6d4fe,stroke-width:1px,color:#1f2328,rx:8,ry:8;
+    classDef grayCard fill:#f6f8fa,stroke:#d0d7de,stroke-width:1px,color:#1f2328,rx:8,ry:8;
+
+    class A blueCard;
+    class B,C grayCard;
+```
+
+
+
